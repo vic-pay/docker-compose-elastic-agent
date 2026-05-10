@@ -1,0 +1,153 @@
+services:
+  siem-elasticsearch-init:
+    image: elastic/elasticsearch:$ELK_VERSION
+    container_name: siem-init
+    hostname:       siem-init
+    environment:
+      ELASTIC_PASSWORD: $ELASTIC_PASSWORD
+      KIBANA_USERNAME:  $KIBANA_USERNAME
+      KIBANA_PASSWORD:  $KIBANA_PASSWORD
+    volumes: 
+      - type:      bind
+        source:  ../ssl
+        target:    /usr/share/elasticsearch/config/certificates
+        read_only: true
+    networks: ['siem']
+    depends_on:
+      siem-elasticsearch-master:
+        condition: service_healthy
+    command: >
+      bash -c '
+        until 
+          curl -s -k -X POST \
+            -u "elastic:${ELASTIC_PASSWORD}" \
+            -H "Content-Type: application/json" \
+            https://siem-elasticsearch-master:9200/_security/user/kibana_system/_password -d "{\"password\":\"${KIBANA_PASSWORD}\"}" | grep -q "^{}"; 
+        do sleep 10; 
+        done;
+      '
+
+  siem-elasticsearch-master:
+    extends:
+      file:    extends/elasticsearch.yml
+      service: elasticsearch
+    container_name: siem-elasticsearch-master
+    hostname:       siem-elasticsearch-master
+    environment:
+      node.name:    siem-elasticsearch-master
+    volumes: 
+      - type:   volume
+        source: siem-elasticsearch-master
+        target: /usr/share/elasticsearch/data
+    networks: ['siem']
+
+  siem-kibana:
+    extends:
+      file:         extends/kibana.yml
+      service:      kibana
+    container_name: siem-kibana
+    hostname:       siem-kibana
+    environment:
+      SERVER_NAME:  siem-kibana
+      ELASTICSEARCH_HOSTS: $ELASTICSEARCH_CLIENT_NODES
+      SERVER_PUBLICBASEURL: https://localhost.ru
+      XPACK_FLEET_REGISTRYURL: http://siem-distrib:8080
+    networks: ['siem']
+    ports:    ['443:5601']
+    depends_on:
+      siem-elasticsearch-init:
+        condition: service_completed_successfully
+
+  siem-distrib:
+    image: docker.elastic.co/package-registry/distribution:lite-9.4.0 # or lite
+    container_name: siem-distrib
+    hostname:       siem-distrib
+    networks: ['siem']
+
+  siem-fleet:
+    image: elastic/elastic-agent:$ELK_VERSION
+    container_name: siem-fleet
+    hostname:       siem-fleet
+    user: root
+    environment:
+      SSL_CERTIFICATE_AUTHORITIES: "/usr/share/elastic-agent/config/certificates/crt/ca.crt"
+      CERTIFICATE_AUTHORITIES:     "/usr/share/elastic-agent/config/certificates/crt/ca.crt"
+
+      ELASTICSEARCH_HOST:     $ELASTICSEARCH_CLIENT_NODES
+      ELASTICSEARCH_USERNAME: elastic
+      ELASTICSEARCH_PASSWORD: $ELASTIC_PASSWORD
+      ELASTICSEARCH_CA:       /usr/share/elastic-agent/config/certificates/crt/ca.crt
+
+      KIBANA_HOST:     https://siem-kibana:5601
+      KIBANA_USERNAME: elastic
+      KIBANA_PASSWORD: $ELASTIC_PASSWORD
+      KIBANA_CA:       /usr/share/elastic-agent/config/certificates/crt/ca.crt
+      
+      KIBANA_FLEET_HOST: https://siem-kibana:5601
+      KIBANA_FLEET_USERNAME: elastic
+      KIBANA_FLEET_PASSWORD: $ELASTIC_PASSWORD
+      KIBANA_FLEET_CA:       /usr/share/elastic-agent/config/certificates/crt/ca.crt
+      
+      FLEET_SERVER_ENABLE: "1"
+      FLEET_SERVER_ELASTICSEARCH_HOST: $ELASTICSEARCH_CLIENT_NODES
+      FLEET_SERVER_ELASTICSEARCH_CA:   /usr/share/elastic-agent/config/certificates/crt/ca.crt
+      FLEET_SERVER_CERT:     /usr/share/elastic-agent/config/certificates/crt/server.crt
+      FLEET_SERVER_CERT_KEY: /usr/share/elastic-agent/config/certificates/key/server.key
+      FLEET_SERVER_INSECURE_HTTP: "true"
+      FLEET_SERVER_POLICY_ID: fleet-server-policy
+
+      FLEET_ENROLL: "1"
+      FLEET_URL: "https://siem-fleet:8220"
+      FLEET_CA:  "/usr/share/elastic-agent/config/certificates/crt/server.crt"
+      FLEET_INSECURE: "true"
+
+    volumes:
+      - type:      bind
+        source:   ./ssl
+        target:    /usr/share/elastic-agent/config/certificates
+        read_only: true
+      - type:   volume
+        source: siem-elastic-agent
+        target: /usr/share/elastic-agent/data
+    networks: ['siem']
+    ports:
+      - 8220:8220
+      - 8200:8200
+    depends_on:
+      siem-elasticsearch-master:
+        condition: service_healthy
+      siem-kibana:
+        condition: service_healthy
+
+  siem-agent:
+    image: elastic/elastic-agent:$ELK_VERSION
+    container_name: siem-agent
+    hostname:       siem-agent
+    user: root
+    environment:
+      FLEET_ENROLLMENT_TOKEN: ${FLEET_ENROLLMENT_TOKEN}
+      FLEET_ENROLL: 1
+      FLEET_INSECURE: 1
+      FLEET_URL: https://siem-fleet:8220
+    networks: ['siem']
+
+networks:
+  siem:
+    name: siem
+    driver: bridge
+    driver_opts:
+      com.docker.network.bridge.name: siem
+    ipam:
+      driver: default
+      config:
+        - subnet:   172.50.0.0/16
+          ip_range: 172.50.1.0/24
+
+volumes:
+  siem-elasticsearch-master:
+    name: siem-elasticsearch-master
+  siem-elastic-agent:
+    name: siem-elastic-agent
+
+
+    

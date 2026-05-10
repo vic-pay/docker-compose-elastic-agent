@@ -1,0 +1,54 @@
+services:
+  elasticsearch:
+    image: elastic/elasticsearch:$ELK_VERSION
+    environment:
+      cluster.initial_master_nodes: siem-elasticsearch-master
+      discovery.seed_hosts:         siem-elasticsearch-master
+      ingest.geoip.downloader.enabled: 'false'
+      cluster.name: siem-test
+      xpack.monitoring.collection.enabled:                  "false"
+      xpack.license.self_generated.type:                    "basic"
+      xpack.security.enabled:                               "true"
+      xpack.security.authc.api_key.enabled:                 "true"
+      xpack.security.http.ssl.enabled:                      "true"
+      xpack.security.http.ssl.verification_mode:            "certificate"
+      xpack.security.http.ssl.key:                          "/usr/share/elasticsearch/config/certificates/key/server.key"
+      xpack.security.http.ssl.certificate:                  "/usr/share/elasticsearch/config/certificates/crt/server.crt"
+      xpack.security.http.ssl.certificate_authorities:      "/usr/share/elasticsearch/config/certificates/crt/server.crt"
+      xpack.security.transport.ssl.enabled:                 "true"
+      xpack.security.transport.ssl.verification_mode:       "certificate" 
+      xpack.security.transport.ssl.key:                     "/usr/share/elasticsearch/config/certificates/key/server.key"
+      xpack.security.transport.ssl.certificate:             "/usr/share/elasticsearch/config/certificates/crt/server.crt"
+      xpack.security.transport.ssl.certificate_authorities: "/usr/share/elasticsearch/config/certificates/crt/server.crt"
+      xpack.security.audit.enabled: "false"
+      logger.level:                 "ERROR"
+      ELASTIC_PASSWORD: "$ELASTIC_PASSWORD"
+      bootstrap.memory_lock: "true"
+      #path.repo: "/mnt/es_snapshots"
+
+      ES_JAVA_OPTS: "-Xms1g -Xmx1g"
+    
+    volumes: 
+      - type:      bind
+        source:  ../ssl
+        target:    /usr/share/elasticsearch/config/certificates
+        read_only: true
+    
+    ulimits:
+      memlock:
+        soft: -1
+        hard: -1
+      nofile:
+        soft: 65536
+        hard: 65536
+    
+    healthcheck:
+      test:
+        [
+          "CMD-SHELL",
+          "curl -k -s --user elastic:${ELASTIC_PASSWORD} -X GET https://localhost:9200/_cluster/health?pretty | grep status | grep -q '\\(green\\|yellow\\)'"
+        ]
+      interval: 10s
+      timeout: 10s
+      retries: 24
+    #restart: "unless-stopped"

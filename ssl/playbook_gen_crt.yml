@@ -1,0 +1,77 @@
+---
+- hosts: localhost
+  connection: local
+
+  vars:
+    work_folder: "."
+    crt_list:
+      - file: "server"
+        name: "*"
+        alt_names: >- 
+          IP.1:127.0.0.1,
+          DNS.1:*
+    
+  tasks:
+  - name: make folders
+    file:
+      dest: "{{ item }}"
+      state: directory
+    with_items:
+    - "{{ work_folder }}/crt"
+    - "{{ work_folder }}/csr"
+    - "{{ work_folder }}/key"
+
+  - name: get CA crt
+    shell: >-
+      openssl req -x509 
+      -subj "/CN=Elastic Root CA"
+      -newkey rsa:4096 
+      -keyout key/ca.key 
+      -out crt/ca.crt 
+      -sha256 -days 3650 -nodes
+    args:
+      creates: crt/ca.crt
+      chdir: "{{ work_folder }}"
+
+  - name: gen client csr
+    shell: >-
+      openssl req -new
+      -newkey rsa:4096
+      -sha256
+      -nodes
+      -subj       "/CN={{ item.name }}"
+      -addext     "subjectAltName = {{ item.alt_names }}"
+      -addext     "extendedKeyUsage = serverAuth, clientAuth"
+      -keyout     key/{{ item.file }}.key
+      -out        csr/{{ item.file }}.csr
+    args:
+      creates: csr/{{ item.file }}.csr
+      chdir: "{{ work_folder }}"
+    with_items: "{{ crt_list }}"
+    loop_control:
+      label: "{{ item.file }}"
+
+  - name: sign client csr
+    shell: >-
+      openssl x509 
+      -req -days 365 
+      -copy_extensions copyall
+      -CA    crt/ca.crt
+      -CAkey key/ca.key
+      -CAcreateserial
+      -in      csr/{{ item.file }}.csr
+      -out     crt/{{ item.file }}.crt && cat crt/ca.crt >> crt/{{ item.file }}.crt
+    args:
+      creates: crt/{{ item.file }}.crt
+      chdir: "{{ work_folder }}"
+    with_items: "{{ crt_list }}"
+    loop_control:
+      label: "{{ item.file }}"
+
+  - name: fix permissions
+    file:
+      path: "{{ work_folder }}/key/{{ item.file }}.key"
+      mode: "0644"
+    with_items: "{{ crt_list }}"
+    loop_control:
+      label: "{{ item.file }}"

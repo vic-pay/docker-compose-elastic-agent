@@ -1,0 +1,42 @@
+services:
+  kibana:
+    image: elastic/kibana:$ELK_VERSION
+    environment:
+      SERVER_PORT:                                5601
+      SERVER_HOST:                                0.0.0.0
+      SERVER_SSL_ENABLED:                         'true'
+      SERVER_SSL_KEY:                             /usr/share/kibana/config/certificates/key/server.key
+      SERVER_SSL_CERTIFICATE:                     /usr/share/kibana/config/certificates/crt/server.crt
+      ELASTICSEARCH_HOSTS:                        $ELASTICSEARCH_CLIENT_NODES
+      ELASTICSEARCH_USERNAME:                     $KIBANA_USERNAME
+      ELASTICSEARCH_PASSWORD:                     $KIBANA_PASSWORD
+      ELASTICSEARCH_SSL_ENABLED:                  'true'
+      ELASTICSEARCH_SSL_CERTIFICATEAUTHORITIES: '["/usr/share/kibana/config/certificates/crt/ca.crt"]'
+      ELASTICSEARCH_SSL_VERIFICATIONMODE:         certificate
+      XPACK_SECURITY_ENABLED:                     'true'
+      XPACK_SECURITY_ENCRYPTIONKEY:               $KIBANA_TOKEN
+      XPACK_REPORTING_ENCRYPTIONKEY:              $KIBANA_TOKEN
+      XPACK_ENCRYPTEDSAVEDOBJECTS_ENCRYPTIONKEY:  $KIBANA_TOKEN
+      LOGGING_ROOT_LEVEL:                         warn
+      #MONITORING_UI_LOGS_INDEX:                   siem_audit-*
+
+    volumes:
+      #- type:      bind
+      #  source:  ../configs/kibana/kibana.yml
+      #  target:   /usr/share/kibana/config/kibana.yml
+      #  read_only: true
+
+      - type:      bind
+        source:   ../ssl
+        target:    /usr/share/kibana/config/certificates
+        read_only: true
+
+    healthcheck:
+      test:
+        [
+          "CMD-SHELL",
+          "curl -I -s --cacert /usr/share/kibana/config/certificates/crt/ca.crt https://127.0.0.1:5601 | grep HTTP | grep -q 302",
+        ]
+      interval: 10s
+      timeout: 10s
+      retries: 120

@@ -1,0 +1,3 @@
+ssl/*
+!ssl/playbook_gen_crt.yml
+.env
